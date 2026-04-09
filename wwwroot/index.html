@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Basic Payment Workflow</title>
+    <style>
+        :root {
+            --bg: #f7f8fb;
+            --panel: #ffffff;
+            --border: #d9dde6;
+            --text: #1b2533;
+            --accent: #0059b3;
+            --muted: #66758c;
+            --error: #a30f2d;
+        }
+
+        body {
+            font-family: "Segoe UI", Tahoma, sans-serif;
+            margin: 0;
+            padding: 24px;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .container {
+            max-width: 760px;
+            margin: 0 auto;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 24px;
+            box-shadow: 0 8px 24px rgba(15, 32, 56, 0.08);
+        }
+
+        h2, h3 {
+            margin-top: 0;
+        }
+
+        .field-row {
+            display: grid;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        label {
+            font-weight: 600;
+        }
+
+        input,
+        button {
+            padding: 10px 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        button {
+            border: 0;
+            background: var(--accent);
+            color: white;
+            cursor: pointer;
+            width: fit-content;
+        }
+
+        button.secondary {
+            background: #3f4b61;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 6px;
+        }
+
+        pre {
+            background: #f2f5fa;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 12px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+
+        .note {
+            color: var(--muted);
+            margin-top: 0;
+        }
+
+        .error {
+            color: var(--error);
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <main class="container">
+        <h2>Basic Payment Workflow</h2>
+        <p class="note">Enter payment details and click Pay.</p>
+
+        <div class="field-row">
+            <label for="description">Description</label>
+            <input id="description" placeholder="Product Name" />
+        </div>
+
+        <div class="field-row">
+            <label for="amount">Amount (in dollars)</label>
+            <input id="amount" type="number" min="0.01" step="0.01" placeholder="10.00" />
+        </div>
+
+        <div class="actions">
+            <button type="button" onclick="makePayment()">Pay</button>
+        </div>
+
+        <h3>Result</h3>
+        <pre id="checkoutResult"></pre>
+
+        <div class="field-row">
+            <label for="paymentId">Payment ID for Status Check</label>
+            <input id="paymentId" placeholder="Enter payment ID or run checkout first" />
+        </div>
+
+        <div class="actions">
+            <button type="button" class="secondary" onclick="fetchPaymentStatus()">Fetch Payment Status</button>
+        </div>
+
+        <h3>Payment Status</h3>
+        <pre id="statusResult"></pre>
+    </main>
+
+    <script>
+        function setOutput(elementId, value) {
+            document.getElementById(elementId).innerText =
+                typeof value === "string" ? value : JSON.stringify(value, null, 2);
+        }
+
+        async function makePayment() {
+            const description = document.getElementById("description").value.trim();
+            const amountText = document.getElementById("amount").value.trim();
+            const amount = Number(amountText);
+
+            if (!description) {
+                setOutput("checkoutResult", "Description is required.");
+                return;
+            }
+
+            if (!Number.isFinite(amount) || amount <= 0) {
+                setOutput("checkoutResult", "Amount must be greater than zero dollars.");
+                return;
+            }
+
+            if (!/^\d+(\.\d{1,2})?$/.test(amountText)) {
+                setOutput("checkoutResult", "Amount can have at most 2 decimal places.");
+                return;
+            }
+
+            try {
+                const response = await fetch("/api/payment/checkout", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ description, amount })
+                });
+
+                const result = await response.json();
+                if (!response.ok) {
+                    setOutput("checkoutResult", result?.error || "Checkout failed.");
+                    return;
+                }
+
+                const paymentId = result?.transaction?.paymentId || result?.paymentStatus?.id;
+                if (paymentId) {
+                    document.getElementById("paymentId").value = paymentId;
+                }
+                setOutput(
+                    "checkoutResult",
+                    paymentId
+                        ? `Payment successful.\nPayment ID: ${paymentId}`
+                        : "Payment successful.\nPayment ID not returned."
+                );
+            } catch (error) {
+                setOutput("checkoutResult", `Request failed: ${error.message}`);
+            }
+        }
+
+        async function fetchPaymentStatus() {
+            const paymentId = document.getElementById("paymentId").value.trim();
+
+            if (!paymentId) {
+                setOutput("statusResult", "Payment ID is required.");
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/payment/status/${encodeURIComponent(paymentId)}`);
+                const result = await response.json();
+
+                if (!response.ok) {
+                    setOutput("statusResult", result?.error || "Status check failed.");
+                    return;
+                }
+
+                const paymentStatus = result?.paymentStatus || {};
+                const normalizedStatus = String(
+                    paymentStatus?.result || paymentStatus?.state || ""
+                ).toUpperCase();
+                const isSuccess =
+                    normalizedStatus.includes("SUCCESS") ||
+                    normalizedStatus.includes("APPROVED") ||
+                    normalizedStatus.includes("COMPLETED") ||
+                    normalizedStatus.includes("CAPTURED");
+
+                const resolvedPaymentId = paymentStatus?.id || paymentId;
+                setOutput(
+                    "statusResult",
+                    `${isSuccess ? "Payment successful." : "Payment failed."}\nPayment ID: ${resolvedPaymentId}`
+                );
+            } catch (error) {
+                setOutput("statusResult", `Status request failed: ${error.message}`);
+            }
+        }
+    </script>
+</body>
+</html>

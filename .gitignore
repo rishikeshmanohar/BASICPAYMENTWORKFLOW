@@ -1,0 +1,12 @@
+# Build outputs
+bin/
+obj/
+
+# Runtime data
+Logs/
+token.json
+
+# IDE/user-specific
+.vs/
+*.user
+*.suo

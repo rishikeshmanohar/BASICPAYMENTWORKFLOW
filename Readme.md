@@ -74,4 +74,4 @@ Replace `YOUR_CLIENT_ID` with real Clover app client ID:
 ## Notes
 - Invalid or expired token returns `401` with re-auth guidance.
 - Currently I have saved token in appsetting.json if that is expired, re-run OAuth again with Client ID link is given above 
--
+
